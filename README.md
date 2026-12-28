@@ -62,16 +62,37 @@ Do not use real funds until independently validated. The system is not a financi
 
 ## Insider research (separate, no automated copying)
 
-Set your own EDGAR identity in the session. SEC access is free and rate-limited; the polling client intentionally waits between requests. No credentials or personal information belong in this public repository.
+Configured defaults: all tickers in the SEC company-ticker mapping, USD $100,000 minimum per reported acquisition line, 30 completed calendar days of filing indexes, Discord delivery, intended 07:00 America/New_York weekdays (06:00 Central). Form 4 only; this is not a complete enumeration of every US equity or an assurance of current broker eligibility.
+
+The scanner uses SEC daily master indexes, rather than querying all companies individually. It rate-limits SEC requests, caches parsed submissions in a local SQLite database, deduplicates accession numbers, and reports failed filing/index requests. The first national 30-day scan may require thousands of filings and take many minutes; subsequent runs use the cache. The date window is based on your local system date and excludes today's incomplete index.
+
+By default, the tracker includes only non-derivative acquisition code P with explicit open-market wording in linked transaction footnotes, excluding identified private transactions. This is a conservative text heuristic, not legal certification; it will miss genuine open-market transactions without that wording. Add `--include-unverified` to include other P acquisitions explicitly labeled "market unverified". Joint filings are not counted as multiple insiders; amendments are labeled and excluded from cluster counts pending reconciliation. Each output line includes a filing link. Three unique qualifying insiders within a rolling 30-day trade-date window are flagged. Reported prices and values may be estimates or weighted averages, not current prices.
+
+### Preview first (Windows PowerShell)
+
+Create an SEC-identifying name and email environment variable locally. Do not put identities, API keys or webhook URLs into this public repository.
 
 ```powershell
 $env:SEC_IDENTITY = "Your Name you@example.com"
-python insider.py --tickers AAPL MSFT --minimum 10000 --days 30 --output insider.json
+python insider.py --output insider.json
 ```
 
-The command scans recent issuer submissions for Form 4 and 4/A, parses non-derivative acquisitions coded P, filters the minimum notional value, and prints WHO | TICKER | VALUE | PRICE | SEC LINK. Flags three distinct identified insiders within a rolling 30-day trade-date window. Joint ownership is not counted as multiple insiders. Code P covers private purchases too, so it is not sufficient to certify an open-market buy. Amendments may revise earlier reports. Input coverage and network access are not yet integration-tested; partial failures are reported, never silently treated as no filings. No automatic orders use this data.
+This is a preview only; it does not send messages. Override ticker or threshold preferences if needed, e.g. `python insider.py --tickers AAPL MSFT --minimum 100000`.
 
-The EdgarTools library was reviewed as an optional future adapter. This first implementation uses standard-library EDGAR access to keep dependency and setup costs at zero. House PTR and institutional 13F ingestion, amendment reconciliation, filing deduplication across scans, verified open-market footnote classification, daily notifications and scheduling are planned, not implemented. House reports are delayed and may only report value ranges; 13F is a quarterly holdings snapshot, not an exact trade list.
+### Discord setup
+
+In the Discord channel you own/manage, open Settings > Integrations > Webhooks, create a channel webhook and copy its URL. Treat that URL as a secret; anyone possessing it can post to the channel. Rotate it if accidentally shared. Set it in the local terminal only:
+
+```powershell
+$env:DISCORD_WEBHOOK_URL = "YOUR_DISCORD_WEBHOOK_URL"
+python insider.py --send --output insider.json
+```
+
+Only use `--send` once the preview has been reviewed and delivery is authorized. This first send delivers all qualifying unseen rows from the configured lookback, so use a shorter `--days` if desired. Further runs suppress rows acknowledged by Discord using `insider.db`; ambiguous network outcomes can cause a duplicate on retry. Partial SEC scan errors withhold Discord sends. The webhook sends one trade per line, chunks content, disables mentions, and waits for Discord acknowledgement. Cluster labels appear on applicable trade lines.
+
+The intended weekday schedule is 07:00 New York / 06:00 Central. Scheduling is not enabled by this repository change. To set up a persistent schedule after reviewing the preview, use a local scheduled task with secrets provided securely to the running process; do not put secrets in command arguments, task names, GitHub files or logs. A terminal environment variable is not automatically inherited by a separate scheduled task.
+
+House PTR and institutional 13F ingestion, amendment reconciliation, reliable open-market classification and live API/Discord integration testing remain planned. House reports are delayed and may only report value ranges; 13F is a quarterly holdings snapshot, not an exact trade list. Disclosure research is never passed to the trading engine.
 
 ## Cost
 

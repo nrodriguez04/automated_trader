@@ -1,6 +1,12 @@
 {
   "starting_cash": 150,
-  "symbols": ["SPY", "QQQ", "IWM", "AAPL", "MSFT"],
+  "symbols": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "AAPL",
+    "MSFT"
+  ],
   "max_position_fraction": 0.2,
   "max_positions": 3,
   "max_drawdown": 0.05,
@@ -10,6 +16,12 @@
   "cost_bps_each_side": 10,
   "poll_seconds": 60,
   "insider_symbols": [],
-  "insider_min_value": 10000,
-  "insider_digest_timezone": "America/New_York"
+  "insider_min_value": 100000,
+  "insider_digest_timezone": "America/New_York",
+  "insider_universe": "all_sec_listed",
+  "insider_alert_channel": "discord",
+  "insider_digest_time": "07:00",
+  "insider_digest_weekdays_only": true,
+  "insider_lookback_days": 30,
+  "insider_confirmed_open_market_only": true
 }
