@@ -102,6 +102,8 @@ class Engine:
                     for b in fresh:
                         history=[Bar(**r) for r in reversed(self.rows("SELECT * FROM bars WHERE symbol=? ORDER BY ts DESC LIMIT 80",(b.symbol,)))]
                         s=signals(history)
+                        if self.c.get("strategy_filter"):
+                            s={k:v for k,v in s.items() if k==self.c["strategy_filter"]}
                         for name,score in s.items(): self.db.execute("INSERT OR REPLACE INTO scores VALUES(?,?,?,?)",(b.symbol,name,ts,score))
                         pos=self.db.execute("SELECT * FROM positions WHERE symbol=?",(b.symbol,)).fetchone()
                         if pos:

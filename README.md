@@ -91,3 +91,11 @@ The EdgarTools library was reviewed as an optional future adapter. This first im
 
 Official sources: https://docs.alpaca.markets/us/docs/paper-trading ; https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data ; https://www.sec.gov/files/form4.pdf ; https://www.sec.gov/rules-regulations/staff-guidance/frequently-asked-questions-about-form-13f ; https://ethics.house.gov/financial-disclosure/
 
+
+### Chronological research comparison
+
+```powershell
+python research.py my_bars.csv --holdout 0.3
+```
+
+Reports each baseline and the combined engine separately on a chronological development and later holdout period, with a simple equal-weight buy-and-hold comparator and base/doubled/quadrupled execution cost assumptions. Holdout evaluation begins with $150 and uses earlier bars only for warm-up; do not repeatedly optimize against the same holdout. This is an initial research report, not a full walk-forward optimizer or a validated performance claim.
