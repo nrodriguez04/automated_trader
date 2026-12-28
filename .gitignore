@@ -1,0 +1,10 @@
+.env
+*.db
+*.db-*
+__pycache__/
+.venv/
+*.pyc
+data/
+
+demo.csv
+insider.json

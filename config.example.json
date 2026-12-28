@@ -1,0 +1,15 @@
+{
+  "starting_cash": 150,
+  "symbols": ["SPY", "QQQ", "IWM", "AAPL", "MSFT"],
+  "max_position_fraction": 0.2,
+  "max_positions": 3,
+  "max_drawdown": 0.05,
+  "daily_loss_limit": 0.02,
+  "stop_fraction": 0.02,
+  "take_profit_fraction": 0.04,
+  "cost_bps_each_side": 10,
+  "poll_seconds": 60,
+  "insider_symbols": [],
+  "insider_min_value": 10000,
+  "insider_digest_timezone": "America/New_York"
+}
