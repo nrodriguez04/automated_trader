@@ -59,8 +59,11 @@ def supervise(c,args):
         finally:log.close()
         jobs[name]=(p,key);state[name]={"status":"running","started":now(),"last_success":state.get(name,{}).get("last_success")}
     with WorkerLock(data/"supervisor.lock"):
+        stop_file=data/"stop.request"
+        stop_file.unlink(missing_ok=True)
+        state.pop("stopped",None)
         try:
-            while True:
+            while not stop_file.exists():
                 for name,(p,key) in list(jobs.items()):
                     code=p.poll()
                     if code is None:continue
@@ -71,7 +74,7 @@ def supervise(c,args):
                     if name not in jobs and time.monotonic()>=next_retry.get(name,0):launch(name,["trader.py",*global_opts,"--db",str(db),action])
                 local=datetime.now(tz)
                 day=local.date().isoformat();month=f"{local.year}-{local.month:02d}"
-                specs=[("house",["disclosures.py","house","--output",str(data/"house.json")],day,True),
+                specs=[("house",["disclosures.py","house","--output",str(data/"house.json"),"--extract","--minimum",str(int(c["insider_min_value"]))],day,True),
                        ("13f",["disclosures.py","13f","--output",str(data/"13f.json")],month,credentials["sec_identity"]),
                        ("insider",["insider.py",*global_opts,"--state",str(data/"insider.db"),"--output",str(data/"insider.json")]+(["--send"] if args.send_discord else []),day,credentials["sec_identity"]),
                        ("research",["research_runner.py","--db",str(db),"--output",str(data/"research.json"),*global_opts],day,True)]
@@ -88,9 +91,12 @@ def supervise(c,args):
                 try:p.wait(timeout=8)
                 except subprocess.TimeoutExpired:p.kill();p.wait()
             state["stopped"]=now();atomic_json(status_path,state)
+            stop_file.unlink(missing_ok=True)
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("action",choices=["check","start"]);p.add_argument("--config");p.add_argument("--data",default="data");p.add_argument("--send-discord",action="store_true");a=p.parse_args();c=config(a.config)
+    p=argparse.ArgumentParser();p.add_argument("action",choices=["check","start","stop"]);p.add_argument("--config");p.add_argument("--data",default="data");p.add_argument("--send-discord",action="store_true");a=p.parse_args();c=config(a.config)
     if a.action=="check":check(c,a.send_discord)
+    elif a.action=="stop":
+        folder=Path(a.data);folder.mkdir(parents=True,exist_ok=True);(folder/"stop.request").touch();print("Stop requested; no live brokerage orders exist.")
     else:supervise(c,a)
 if __name__=="__main__":main()

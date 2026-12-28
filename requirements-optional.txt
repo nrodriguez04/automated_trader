@@ -1,2 +1,5 @@
 # Required on Windows when IANA time-zone data is not already available.
 tzdata
+
+# House electronic PDF text extraction (scanned PDFs still require review).
+pypdf>=5,<7

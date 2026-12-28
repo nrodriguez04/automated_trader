@@ -104,9 +104,14 @@ def atomic_json(path,obj):
     tmp=path.with_suffix(path.suffix+".tmp");tmp.write_text(json.dumps(obj,indent=2));tmp.replace(path)
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("feed",choices=["house","13f"]);p.add_argument("--days",type=int,default=30);p.add_argument("--output",required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("feed",choices=["house","13f"]);p.add_argument("--days",type=int,default=30);p.add_argument("--output",required=True);p.add_argument("--extract",action="store_true");p.add_argument("--minimum",type=int,default=100000);a=p.parse_args()
     if not 1<=a.days<=90:p.error("days 1–90")
-    if a.feed=="house":obj={"filings":house(a.days),"note":"Index metadata only; not parsed trades."}
+    if a.feed=="house":
+        filings=house(a.days);obj={"filings":filings,"note":"Index metadata; extracted purchases are unverified candidates."}
+        if a.extract:
+            from house_parser import extract_filings
+            cache=Path(a.output).with_suffix(".db");cache.parent.mkdir(parents=True,exist_ok=True)
+            obj.update(extract_filings(filings,cache,a.minimum))
     else:
         rows,errors=institutional(Edgar(os.environ.get("SEC_IDENTITY")));obj={"managers":rows,"errors":errors}
     atomic_json(a.output,obj)

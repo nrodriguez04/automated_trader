@@ -92,7 +92,7 @@ Only use `--send` once the preview has been reviewed and delivery is authorized.
 
 The intended weekday schedule is 07:00 New York / 06:00 Central. Scheduling is not enabled by this repository change. To set up a persistent schedule after reviewing the preview, use a local scheduled task with secrets provided securely to the running process; do not put secrets in command arguments, task names, GitHub files or logs. A terminal environment variable is not automatically inherited by a separate scheduled task.
 
-House PTR and institutional 13F ingestion, amendment reconciliation, reliable open-market classification and live API/Discord integration testing remain planned. House reports are delayed and may only report value ranges; 13F is a quarterly holdings snapshot, not an exact trade list. Disclosure research is never passed to the trading engine.
+House PTR and institutional 13F ingestion are available below; amendment reconciliation, reliable open-market classification and live API/Discord integration testing remain incomplete. House reports are delayed and may only report value ranges; 13F is a quarterly holdings snapshot, not an exact trade list. Disclosure research is never passed to the trading engine.
 
 ## Cost
 
@@ -143,9 +143,49 @@ To explicitly authorize Discord delivery after reviewing the previous 30-day pre
 
 ### Research and disclosure reports
 
-- `python disclosures.py house --output data/house.json`: retrieves the official annual index of recent House PTRs and source PDF links. It does **not** parse purchase details or infer dollar values from PDFs. Manual trade verification is still required.
+- `python disclosures.py house --output data/house.json`: retrieves the official annual index of recent House PTRs and source PDF links. Add `--extract` to extract conservative electronic stock-purchase candidates with reported value ranges. No exact prices are inferred; manual review remains required, particularly for scans.
 - `python disclosures.py 13f --output data/13f.json`: fetches the latest two original quarterly holdings reports for Berkshire, Citadel and Duquesne from SEC EDGAR, aggregates securities by CUSIP/class/option/quantity type and computes changes. Amendments are flagged, not reconciled; corporate actions and other changes can affect reported quantities. This is not trade timing or an exact buy/sell list.
 - `python research_runner.py --db data/market.db --output data/research.json`: tests predetermined baseline and experimental strategies on a chronological split with cost stress scenarios. EMA crossover, RSI rebound, and trend pullback are research-only by default. Reports never modify active strategy settings. A rolling sample is not a genuinely independent validation set.
 - The dashboard displays feed health, last poll, scheduled job status and summaries of all available reports. API access is loopback only; do not expose this unauthenticated dashboard publicly.
 
-Current market-data loop uses at most the most recent fresh completed timestamp for decisions; missed bars warm indicators only. Pending entries older than ten minutes are removed. Simulated filling at the next observed completed bar is not a guarantee of execution. Market data, SEC and House live endpoints still need testing on your network and account; local testing uses fixtures. No real broker orders or AI API calls are implemented. House PDF transaction extraction, full amendment reconciliation, production broker paper routing, independently validated strategy promotion and live execution remain out of scope for this launch.
+Current market-data loop uses at most the most recent fresh completed timestamp for decisions; missed bars warm indicators only. Pending entries older than ten minutes are removed. Simulated filling at the next observed completed bar is not a guarantee of execution. Market data, SEC and House live endpoints still need testing on your network and account; local testing uses fixtures. No real broker orders or AI API calls are implemented. House PDF extraction is limited to recognizable electronic rows; full amendment reconciliation, production broker paper routing, independently validated strategy promotion and live execution remain incomplete.
+
+## Recommended Windows deployment (setup once)
+
+Use Python 3.11+ and Git on Windows. Clone or pull the repository. Open Windows PowerShell in that directory and run:
+
+```powershell
+.\setup-windows.ps1
+```
+
+This creates a dedicated virtual environment, installs free optional dependencies, runs tests, prompts securely for **Alpaca paper** key ID/secret, SEC contact name/email, and optional Discord webhook URL, and performs read-only connectivity checks. The paper account endpoint is hardcoded to paper-api.alpaca.markets; the local execution simulator does not send any orders. No credentials are saved in Git; Windows DPAPI encrypts them in the current user's LocalAppData. Only enter keys generated in your Alpaca paper account. The SEC identity is transmitted to SEC as its User-Agent. Discord check reads webhook metadata; it never posts.
+
+If scripts are blocked by local policy, inspect them and follow your organization's policy; for a personal computer, `Set-ExecutionPolicy -Scope Process RemoteSigned` is a session-only adjustment. Do not loosen machine-wide policy.
+
+To preview disclosures, before starting the supervisor:
+
+```powershell
+.\preview-insiders.ps1
+```
+
+This scans the completed 30-day filing window and saves `data/insider.json`; national initial scan can take substantially longer than subsequent cached scans. No message is sent. Incomplete preview results are labeled, not silently treated as empty.
+
+Start the paper service:
+
+```powershell
+.\start-paper.ps1
+```
+
+If you approve the preview for delivery, stop the process and use `.\start-paper.ps1 -SendDiscord`. Inspect localhost:8765 and `data/market.log`, `data/operations.json` and the report JSON files. Only corporate Form 4 lines are automatically sent via Discord. House and 13F reports remain dashboard/local research outputs.
+
+Optional launch at Windows logon (run only after successful manual start; first stop that instance):
+
+```powershell
+.\stop-paper.ps1
+.\install-startup.ps1
+Start-ScheduledTask -TaskName "Automated Trader Paper"
+```
+
+Pass `-SendDiscord` to the installer only after approving delivery. Task runs under your logged-on Windows user with no stored password or exposed API keys; keep the PC awake, online and logged on. This is not an unattended system service when signed out. Disable automatic startup with `Disable-ScheduledTask -TaskName "Automated Trader Paper"`. Graceful stop uses `.\stop-paper.ps1`. For diagnostics/credential rotation, rerun `.\check-paper.ps1` or `.\setup-windows.ps1` (blank values keep stored credentials). Remove the local credential file to clear saved secrets. The Windows scripts were authored for PowerShell 5.1+ but require testing on your actual Windows machine; the development host is Linux.
+
+The House extractor matches only electronic rows with explicit stock type, ticker, purchase code, two dates and a value range. It filters by lower bound and never invents price. Unrecognized or scanned filings require manual review; machine-extracted candidates are not investment signals. It is tested with synthetic table text, not live PDFs. The local dashboard must remain bound to loopback.

@@ -237,7 +237,7 @@ def serve(c,path):
                     for name in ("operations","research","house","13f","insider"):
                         try:
                             report=json.loads((folder/(name+".json")).read_text())
-                            if name=="house":report={"filing_count":len(report.get("filings",[])),"latest":report.get("filings",[])[:5],"note":report.get("note")}
+                            if name=="house":report={"filing_count":len(report.get("filings",[])),"latest":report.get("filings",[])[:5],"purchase_candidates":report.get("purchase_candidates",[])[:20],"manual_review_count":len(report.get("review_required",[])),"extraction_errors":len(report.get("extraction_errors",[])),"note":report.get("note")}
                             elif name=="13f":report={"managers":[{k:v for k,v in r.items() if k!="changes"}|{"change_count":len(r.get("changes",[]))} for r in report.get("managers",[])],"errors":report.get("errors",[])}
                             elif name=="insider":report={"row_count":len(report.get("rows",[])),"clusters":report.get("clusters",[]),"errors":len(report.get("errors",[]))}
                             snap[name]=report
