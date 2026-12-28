@@ -3,7 +3,7 @@ import argparse,json,tempfile
 from pathlib import Path
 from trader import Engine,config,read_csv
 
-STRATEGIES=("momentum","breakout","mean_reversion","combined")
+STRATEGIES=("momentum","breakout","mean_reversion","ema_cross","rsi_rebound","trend_pullback","combined")
 def results(bars,warm,c,strategy,fee):
     settings=c|{"strategy_filter":None if strategy=="combined" else strategy,"cost_bps_each_side":fee}
     with tempfile.TemporaryDirectory() as d:

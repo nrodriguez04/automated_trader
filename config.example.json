@@ -23,5 +23,10 @@
   "insider_digest_time": "07:00",
   "insider_digest_weekdays_only": true,
   "insider_lookback_days": 30,
-  "insider_confirmed_open_market_only": true
+  "insider_confirmed_open_market_only": true,
+  "active_strategies": [
+    "momentum",
+    "breakout",
+    "mean_reversion"
+  ]
 }

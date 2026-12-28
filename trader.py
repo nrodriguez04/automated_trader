@@ -40,7 +40,18 @@ def signals(history):
     momentum=p[-1]/p[-11]-1
     z=(p[-1]-avg)/sd if sd else 0
     relvol=v[-1]/max(1,statistics.mean(v[-21:-1]))
+    def ema(values,period):
+        value=values[0];alpha=2/(period+1)
+        for x in values[1:]:value=alpha*x+(1-alpha)*value
+        return value
+    changes=[b-a for a,b in zip(p[-15:-1],p[-14:])]
+    gains=sum(max(0,x) for x in changes);losses=sum(max(0,-x) for x in changes)
+    rsi=100*gains/(gains+losses) if gains+losses else 50
+    fast=ema(p,8);slow=ema(p,21);previous_fast=ema(p[:-1],8);previous_slow=ema(p[:-1],21)
     return {
+        "ema_cross": min(1,0.65+max(0,fast/slow-1)*50) if fast>slow and previous_fast<=previous_slow else 0,
+        "rsi_rebound": min(1,0.65+(30-rsi)/60) if rsi<30 and p[-1]>p[-2] else 0,
+        "trend_pullback": min(1,0.65+(fast/slow-1)*15) if fast>slow and p[-2]<fast<p[-1] and p[-1]>p[-2] else 0,
         "momentum": min(1, max(0,momentum*25)) if p[-1]>avg else 0,
         "breakout": min(1,relvol/3) if p[-1]>max(p[-21:-1]) and relvol>1.5 else 0,
         "mean_reversion": min(1,-z/4) if z<-2 and p[-1]>p[-2] else 0,
@@ -61,7 +72,7 @@ class Engine:
         CREATE TABLE IF NOT EXISTS scores(symbol TEXT,strategy TEXT,ts TEXT,score REAL,PRIMARY KEY(symbol,strategy));
         """)
         with self.db:
-            for k,v in [("cash",c["starting_cash"]),("peak",c["starting_cash"]),("halted",0),("day",""),("day_start",c["starting_cash"]),("source","")]:
+            for k,v in [("cash",c["starting_cash"]),("peak",c["starting_cash"]),("halted",0),("day",""),("day_start",c["starting_cash"]),("source",""),("last_poll",""),("feed_status","not started")]:
                 self.db.execute("INSERT OR IGNORE INTO meta VALUES (?,?)",(k,str(v)))
     def get(self,k): return self.db.execute("SELECT v FROM meta WHERE k=?",(k,)).fetchone()[0]
     def set(self,k,v): self.db.execute("UPDATE meta SET v=? WHERE k=?",(str(v),k))
@@ -93,9 +104,14 @@ class Engine:
                 peak=max(float(self.get("peak")),eq); self.set("peak",peak)
                 if eq<=peak*(1-self.c["max_drawdown"]) or eq<=float(self.get("day_start"))*(1-self.c["daily_loss_limit"]): self.halt()
                 if trade:
+                    orders=[]
                     for b in fresh:
                         order=self.db.execute("SELECT * FROM pending WHERE symbol=?",(b.symbol,)).fetchone()
                         if order and order["signal_ts"]<ts:
+                            score=self.db.execute("SELECT score FROM scores WHERE symbol=? AND strategy=?",(b.symbol,order["strategy"])).fetchone()
+                            orders.append((0 if order["side"]=="SELL" else 1,-(score[0] if score else 0),b.symbol,b,order))
+                    for _,_,_,b,order in sorted(orders):
+                        if order:
                             self.fill(b,order)
                             self.db.execute("DELETE FROM pending WHERE symbol=?",(b.symbol,))
                     candidates=[]
@@ -104,6 +120,8 @@ class Engine:
                         s=signals(history)
                         if self.c.get("strategy_filter"):
                             s={k:v for k,v in s.items() if k==self.c["strategy_filter"]}
+                        else:
+                            s={k:v for k,v in s.items() if k in self.c.get("active_strategies",["momentum","breakout","mean_reversion"])}
                         for name,score in s.items(): self.db.execute("INSERT OR REPLACE INTO scores VALUES(?,?,?,?)",(b.symbol,name,ts,score))
                         pos=self.db.execute("SELECT * FROM positions WHERE symbol=?",(b.symbol,)).fetchone()
                         if pos:
@@ -137,7 +155,7 @@ class Engine:
         self.db.execute("INSERT INTO trades(ts,symbol,side,qty,price,fee,strategy,reason) VALUES(?,?,?,?,?,?,?,?)",(b.ts,b.symbol,o["side"],qty,b.close,fee,o["strategy"],o["reason"]))
     def snapshot(self):
         eq=self.equity()
-        return {"mode":"PAPER ONLY","source":self.get("source"),"cash":float(self.get("cash")),"equity":eq,"halted":bool(int(self.get("halted"))),"drawdown":max(0,1-eq/float(self.get("peak"))),"positions":self.rows("SELECT * FROM positions"),"trades":self.rows("SELECT * FROM trades ORDER BY id DESC LIMIT 100"),"equity_history":self.rows("SELECT * FROM (SELECT * FROM equity ORDER BY ts DESC LIMIT 300) ORDER BY ts"),"scores":self.rows("SELECT * FROM scores ORDER BY score DESC"),"pending":self.rows("SELECT * FROM pending")}
+        return {"mode":"PAPER ONLY","source":self.get("source"),"last_poll":self.get("last_poll"),"feed_status":self.get("feed_status"),"cash":float(self.get("cash")),"equity":eq,"halted":bool(int(self.get("halted"))),"drawdown":max(0,1-eq/float(self.get("peak"))),"positions":self.rows("SELECT * FROM positions"),"trades":self.rows("SELECT * FROM trades ORDER BY id DESC LIMIT 100"),"equity_history":self.rows("SELECT * FROM (SELECT * FROM equity ORDER BY ts DESC LIMIT 300) ORDER BY ts"),"scores":self.rows("SELECT * FROM scores ORDER BY score DESC"),"pending":self.rows("SELECT * FROM pending")}
     def close(self): self.db.close()
 
 def read_csv(path):
@@ -164,25 +182,46 @@ def get_alpaca_bars(symbols,start=None):
         params["page_token"]=token
     return bars
 
+def poll_once(c,path,fetch=None,now=None):
+    now=now or datetime.now(timezone.utc)
+    e=Engine(path,c)
+    try:
+        bars=(fetch or get_alpaca_bars)(c["symbols"])
+        cutoff=now-timedelta(minutes=10)
+        # Use at most the latest recent completed bar per symbol for paper decisions.
+        # Backlog is warmup only; an old pending signal cannot fill after downtime.
+        newest={}
+        for bar in bars:
+            t=datetime.fromisoformat(bar.ts)
+            if t<=now and t>=cutoff and (bar.symbol not in newest or bar.ts>newest[bar.symbol].ts):newest[bar.symbol]=bar
+        latest_ts=max((b.ts for b in newest.values()),default=None)
+        fresh=[b for b in newest.values() if b.ts==latest_ts];fresh_set={(b.symbol,b.ts) for b in fresh}
+        warm=[b for b in bars if datetime.fromisoformat(b.ts)<=now and (b.symbol,b.ts) not in fresh_set]
+        with e.db:e.db.execute("DELETE FROM pending WHERE signal_ts<?",(cutoff.isoformat(),))
+        e.ingest(warm,"alpaca-iex",trade=False)
+        e.ingest(fresh,"alpaca-iex")
+        with e.db:
+            e.set("last_poll",now.isoformat());e.set("feed_status","recent bars received" if fresh else "no recent bars (closed market or stale feed)")
+        return e.snapshot()
+    except Exception as exc:
+        with e.db:
+            e.set("last_poll",now.isoformat());e.set("feed_status","market data error: "+type(exc).__name__)
+        raise
+    finally:e.close()
+
 def run(c,path,once=False):
-    while True:
-        e=Engine(path,c)
-        try:
-            bars=get_alpaca_bars(c["symbols"]); latest=datetime.now(timezone.utc)-timedelta(minutes=15)
-            # History initializes features, not trades. Never simulate stale executions after downtime.
-            old=[b for b in bars if datetime.fromisoformat(b.ts)<latest]
-            fresh=[b for b in bars if datetime.fromisoformat(b.ts)>=latest]
-            if old:
-                with e.db: e.db.execute("DELETE FROM pending WHERE signal_ts<?",(latest.isoformat(),))
-                e.ingest(old,"alpaca-iex",trade=False)
-            e.ingest(fresh,"alpaca-iex")
-            print(json.dumps({k:v for k,v in e.snapshot().items() if k in ("cash","equity","halted","source")}),flush=True)
-        except Exception as exc:
-            print("Market data error:",type(exc).__name__,flush=True)
-            if once: raise
-        finally:e.close()
-        if once:return
-        time.sleep(c["poll_seconds"])
+    # Import lazily: operations imports trader to validate config.
+    from operations import WorkerLock
+    with WorkerLock(str(Path(path).resolve())+".worker.lock"):
+        while True:
+            try:
+                state=poll_once(c,path)
+                print(json.dumps({k:state[k] for k in ("cash","equity","halted","source","feed_status","last_poll")}),flush=True)
+            except Exception as exc:
+                print("Market data error:",type(exc).__name__,flush=True)
+                if once:raise
+            if once:return
+            time.sleep(c["poll_seconds"])
 
 def serve(c,path):
     html=(ROOT/"dashboard.html").read_bytes()
@@ -192,7 +231,18 @@ def serve(c,path):
                 self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8");self.end_headers();self.wfile.write(html)
             elif self.path=="/api/status":
                 e=Engine(path,c)
-                try: data=json.dumps(e.snapshot()).encode()
+                try:
+                    snap=e.snapshot()
+                    folder=Path(path).resolve().parent
+                    for name in ("operations","research","house","13f","insider"):
+                        try:
+                            report=json.loads((folder/(name+".json")).read_text())
+                            if name=="house":report={"filing_count":len(report.get("filings",[])),"latest":report.get("filings",[])[:5],"note":report.get("note")}
+                            elif name=="13f":report={"managers":[{k:v for k,v in r.items() if k!="changes"}|{"change_count":len(r.get("changes",[]))} for r in report.get("managers",[])],"errors":report.get("errors",[])}
+                            elif name=="insider":report={"row_count":len(report.get("rows",[])),"clusters":report.get("clusters",[]),"errors":len(report.get("errors",[]))}
+                            snap[name]=report
+                        except (OSError,ValueError,TypeError):pass
+                    data=json.dumps(snap).encode()
                 finally:e.close()
                 self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(data)
             else:self.send_error(404)

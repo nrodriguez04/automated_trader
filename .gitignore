@@ -8,3 +8,6 @@ data/
 
 demo.csv
 insider.json
+
+*.lock
+*.log

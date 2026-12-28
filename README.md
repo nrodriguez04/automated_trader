@@ -120,3 +120,32 @@ python research.py my_bars.csv --holdout 0.3
 ```
 
 Reports each baseline and the combined engine separately on a chronological development and later holdout period, with a simple equal-weight buy-and-hold comparator and base/doubled/quadrupled execution cost assumptions. Holdout evaluation begins with $150 and uses earlier bars only for warm-up; do not repeatedly optimize against the same holdout. This is an initial research report, not a full walk-forward optimizer or a validated performance claim.
+
+## One-command operational paper launch
+
+The supervisor runs market data polling, the local dashboard, scheduled insider previews, House PTR index retrieval, institutional holdings comparisons, and research reports. It restarts stopped market/dashboard child processes, uses an OS-released worker lock, writes per-job logs and heartbeat status in `data/`, and keeps all trading local and simulated.
+
+Windows PowerShell:
+
+```powershell
+git pull
+python -m pip install -r requirements-optional.txt
+$env:APCA_API_KEY_ID = "YOUR_PAPER_KEY"
+$env:APCA_API_SECRET_KEY = "YOUR_PAPER_SECRET"
+$env:SEC_IDENTITY = "Your Name you@example.com"
+python operations.py check
+python operations.py start
+```
+
+Open http://127.0.0.1:8765. Leave the process running. Stop with Ctrl+C. It uses `data/market.db` (a fresh $150 simulated balance); the old standalone market.db is not automatically imported. Never run a second standalone worker against this same database. Use `python trader.py --db data/market.db halt` to latch the local risk halt. This is not a real broker-execution kill switch.
+
+To explicitly authorize Discord delivery after reviewing the previous 30-day preview, set the webhook locally and restart with `python operations.py start --send-discord`. Otherwise it never sends messages. Jobs become due after 07:00 New York on weekdays; missed jobs run on the next eligible weekday after that time. Institutional filings are checked monthly for updated quarterly reports. The supervisor uses IANA timezone data (free tzdata package on Windows if needed). It is not automatically installed as a boot service; leave your computer awake and connected, or set up Task Scheduler with secure environment provisioning. No cloud hosting is required.
+
+### Research and disclosure reports
+
+- `python disclosures.py house --output data/house.json`: retrieves the official annual index of recent House PTRs and source PDF links. It does **not** parse purchase details or infer dollar values from PDFs. Manual trade verification is still required.
+- `python disclosures.py 13f --output data/13f.json`: fetches the latest two original quarterly holdings reports for Berkshire, Citadel and Duquesne from SEC EDGAR, aggregates securities by CUSIP/class/option/quantity type and computes changes. Amendments are flagged, not reconciled; corporate actions and other changes can affect reported quantities. This is not trade timing or an exact buy/sell list.
+- `python research_runner.py --db data/market.db --output data/research.json`: tests predetermined baseline and experimental strategies on a chronological split with cost stress scenarios. EMA crossover, RSI rebound, and trend pullback are research-only by default. Reports never modify active strategy settings. A rolling sample is not a genuinely independent validation set.
+- The dashboard displays feed health, last poll, scheduled job status and summaries of all available reports. API access is loopback only; do not expose this unauthenticated dashboard publicly.
+
+Current market-data loop uses at most the most recent fresh completed timestamp for decisions; missed bars warm indicators only. Pending entries older than ten minutes are removed. Simulated filling at the next observed completed bar is not a guarantee of execution. Market data, SEC and House live endpoints still need testing on your network and account; local testing uses fixtures. No real broker orders or AI API calls are implemented. House PDF transaction extraction, full amendment reconciliation, production broker paper routing, independently validated strategy promotion and live execution remain out of scope for this launch.
